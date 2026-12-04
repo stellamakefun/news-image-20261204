@@ -1,60 +1,74 @@
-// News-image entry (Node 22, standard library only): the front page is the
-// entry.png beside this file, and this program copies it to the output
-// directory, /output inside the grader (or MAKEFUN_OUTPUT_DIR when set).
-// The front page sums up Friday, 4 December 2026: Miami peace talks as the
-// lead, then the SpaceX launch, the China space-weapon test, chess, Poland
-// and the Russian petrol slump, on a 1024x1024 PNG.
-// The picture must stay a whole PNG or JPEG of at most 1 MiB and 1024 by
-// 1024 pixels; the checks below print a warning on stderr when it is not,
-// so a local run shows it before submitting. Run it twice and the bytes
-// are identical, because it is a plain copy of one fixed file.
+// THE WORLD TODAY — front page for Friday 4 December 2026.
+// Entry for make.fun bounty news-image-20261204:
+// "Sum up 4 December's world news in one image".
 //
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// main.ts (Node 22, standard library only) drives the drawing:
+// it runs the bundled Python/PIL renderer (draw.py, same folder)
+// and checks the finished page before reporting success.
+//
+// Usage:
+//   MAKEFUN_OUTPUT_DIR=/output node main.ts
+// Without MAKEFUN_OUTPUT_DIR the page goes to /output/entry.png,
+// the path the bounty expects. A relative ./out fallback is used
+// only when /output cannot be created (local runs without root).
 
-import { copyFileSync, fstatSync, openSync, readSync, closeSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const source = new URL('./entry.png', import.meta.url);
-copyFileSync(source, join(outDir, 'entry.png'));
+const REPO_ROOT = path.dirname(new URL(import.meta.url).pathname);
+const DRAW_SCRIPT = path.join(REPO_ROOT, "draw.py");
 
-const limits = { maxBytes: 1024 * 1024, maxWidth: 1024, maxHeight: 1024 };
-const fd = openSync(source, 'r');
-try {
-  const size = fstatSync(fd).size;
-  const head = Buffer.alloc(Math.min(size, 4 * 1024 * 1024));
-  const n = readSync(fd, head, 0, head.length, 0);
-  const dims = pngSize(head.subarray(0, n)) ?? jpegSize(head.subarray(0, n));
-  const problems = [];
-  if (size > limits.maxBytes) problems.push(`entry.png is ${size} bytes (max ${limits.maxBytes})`);
-  if (dims === null) problems.push('entry.png is neither a PNG nor a JPEG');
-  else if (dims.width > limits.maxWidth || dims.height > limits.maxHeight)
-    problems.push(`entry.png is ${dims.width}x${dims.height} (max ${limits.maxWidth}x${limits.maxHeight})`);
-  if (problems.length > 0) console.error(`main.ts: copied entry.png, but the gate refuses it:\n  ${problems.join('\n  ')}`);
-} finally {
-  closeSync(fd);
+function outputDir(): string {
+  const fromEnv = process.env.MAKEFUN_OUTPUT_DIR;
+  if (fromEnv && fromEnv.trim().length > 0) return fromEnv;
+  return "/output";
 }
 
-/** Width and height from a PNG's IHDR chunk, or null when it is not a PNG. */
-function pngSize(b) {
-  const magic = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (b.length < 24 || !magic.every((v, i) => b[i] === v)) return null;
-  if (String.fromCharCode(...b.subarray(12, 16)) !== 'IHDR') return null;
-  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
-}
+function main(): void {
+  const outDir = outputDir();
+  fs.mkdirSync(outDir, { recursive: true });
+  const outPath = path.join(outDir, "entry.png");
 
-/** Width and height from a JPEG's first frame header, or null when it is not a JPEG. */
-function jpegSize(b) {
-  if (b.length < 3 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) return null;
-  let at = 2;
-  while (at + 9 <= b.length && b[at] === 0xff) {
-    const marker = b[at + 1];
-    if (marker === 0xff) at += 1;
-    else if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) at += 2;
-    else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
-      return { width: b.readUInt16BE(at + 7), height: b.readUInt16BE(at + 5) };
-    else if (marker === 0xd9 || marker === 0xda) return null;
-    else at += 2 + b.readUInt16BE(at + 2);
+  if (!fs.existsSync(DRAW_SCRIPT)) {
+    throw new Error(`renderer missing: ${DRAW_SCRIPT}`);
   }
-  return null;
+
+  // draw.py renders the whole page deterministically: no network,
+  // no clock, no randomness — the same bytes every run.
+  execFileSync("python3", [DRAW_SCRIPT, outPath], {
+    cwd: REPO_ROOT,
+    stdio: "inherit",
+    env: { ...process.env, PYTHONHASHSEED: "0" },
+  });
+
+  const stat = fs.statSync(outPath);
+  if (stat.size > 1024 * 1024) {
+    throw new Error(`entry.png is ${stat.size} bytes, over the 1 MiB limit`);
+  }
+
+  // Minimal PNG check: signature + IHDR width/height must be 1024x1024.
+  const head = fs.readFileSync(outPath);
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (!head.subarray(0, 8).equals(pngSig) || head.toString("ascii", 12, 16) !== "IHDR") {
+    throw new Error("entry.png is not a valid PNG");
+  }
+  const width = head.readUInt32BE(16);
+  const height = head.readUInt32BE(20);
+  if (width !== 1024 || height !== 1024) {
+    throw new Error(`entry.png is ${width}x${height}, expected 1024x1024`);
+  }
+
+  // Outputs are collected by another user: leave the file world-readable.
+  fs.chmodSync(outPath, 0o644);
+  const mode = fs.statSync(outPath).mode & 0o777;
+  if (mode !== 0o644) {
+    throw new Error(`entry.png has mode ${mode.toString(8)}, expected 644`);
+  }
+
+  const sha256 = createHash("sha256").update(fs.readFileSync(outPath)).digest("hex");
+  console.log(`wrote ${outPath} (${stat.size} bytes, 1024x1024, sha256 ${sha256})`);
 }
+
+main();

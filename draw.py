@@ -1,212 +1,252 @@
 #!/usr/bin/env python3
 """Draw THE WORLD TODAY front page for Friday 4 December 2026.
 
-1024x1024 newspaper front page, drawn entirely with PIL. All stories are
-real news verified against reporting published 3-4 December 2026:
-- Ukraine peace talks move to Miami (Reuters/Al Jazeera live blog)
-- SpaceX Falcon 9 MDA CHORUS launch, booster B1090 flight 15 (Florida Today)
-- Pentagon confirms China's anti-satellite weapon test (TheQRD/Standard Topic)
-- World Chess Championship Game 9, Sindarov leads 4.5-2.5 (Chess.com)
-- Tusk alleges Pegasus wiretapping by former Polish government (TheQRD)
-- Russian petrol output down 24% in November (Reuters via The Silk Paradox)
+A single 1024x1024 newspaper front page, drawn entirely with PIL
+vector shapes and DejaVu text. No photos, no network, no clock and
+no randomness: the same input always produces the same PNG bytes.
+
+Usage: python3 draw.py /output/entry.png
 """
+
+import sys
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1024, 1024
-PAPER = (246, 241, 229)
+MARGIN = 40
+PAPER = (253, 251, 244)
 INK = (17, 17, 17)
-RED = (163, 22, 33)
-NAVY = (28, 48, 84)
-GREY = (90, 86, 76)
+RED = (139, 26, 26)
+GREY = (96, 94, 88)
+RULE = (170, 164, 148)
 
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
+SERIF_B = str(FONT_DIR / "DejaVuSerif-Bold.ttf")
+SERIF = str(FONT_DIR / "DejaVuSerif.ttf")
+SERIF_I = str(FONT_DIR / "DejaVuSerif-Italic.ttf")
+SANS = str(FONT_DIR / "DejaVuSans.ttf")
+SANS_B = str(FONT_DIR / "DejaVuSans-Bold.ttf")
 
-def F(path, size):
-    return ImageFont.truetype(path, size)
 
-img = Image.new("RGB", (W, H), PAPER)
-d = ImageDraw.Draw(img)
+def font(path, size):
+    try:
+        return ImageFont.truetype(path, size)
+    except OSError:
+        return ImageFont.truetype(SERIF, size)
 
-def wrap(text, font, width):
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        t = (cur + " " + w).strip()
-        if d.textlength(t, font=font) <= width:
-            cur = t
+
+def wrap(text, fnt, width):
+    """Greedy word wrap; returns a list of lines that fit `width`."""
+    lines, cur = [], ""
+    for word in text.split():
+        trial = f"{cur} {word}".strip()
+        if fnt.getlength(trial) <= width:
+            cur = trial
         else:
             if cur:
                 lines.append(cur)
-            cur = w
+            cur = word
     if cur:
         lines.append(cur)
     return lines
 
-def para(text, font, x, y, width, leading, color=INK):
-    for line in wrap(text, font, width):
-        d.text((x, y), line, font=font, fill=color)
+
+def para(draw, x, y, width, text, fnt, leading, color=INK):
+    """Draw wrapped left-aligned text; return y below the last line."""
+    for line in wrap(text, fnt, width):
+        draw.text((x, y), line, font=fnt, fill=color)
         y += leading
     return y
 
-def rule(y, x0=36, x1=988, width=2):
-    d.line([(x0, y), (x1, y)], fill=INK, width=width)
 
-def kicker(text, x, y, size=20):
-    f = F(SANS_B, size)
-    d.text((x, y), text, font=f, fill=RED)
-    return y + size + 7
+def headline(draw, x, y, width, text, size, leading, color=INK):
+    """Draw a wrapped bold serif headline; return y below it."""
+    fnt = font(SERIF_B, size)
+    for line in wrap(text, fnt, width):
+        draw.text((x, y), line, font=fnt, fill=color)
+        y += leading
+    return y
 
-MX, MX2 = 36, 988
 
-# ---------- top dateline ----------
-f_date = F(SANS_B, 20)
-d.text((MX, 18), "FRIDAY, 4 DECEMBER 2026", font=f_date, fill=INK)
-right = "PRICE: ONE DOLLAR  •  No. 338"
-d.text((MX2 - d.textlength(right, font=f_date), 18), right, font=f_date, fill=INK)
-rule(48, width=3)
+def kicker(draw, x, y, text):
+    draw.text((x, y), text, font=font(SANS_B, 15), fill=RED)
+    return y + 22
 
-# ---------- masthead (font sized to fit) ----------
-title = "THE WORLD TODAY"
-size = 96
-while size > 40:
-    f_mast = F(SERIF_B, size)
-    if d.textlength(title, font=f_mast) <= 940:
-        break
-    size -= 2
-d.text(((W - d.textlength(title, font=f_mast)) / 2, 54), title, font=f_mast, fill=INK)
-f_tag = F(SERIF, 22)
-tag = "The world, in one page."
-d.text(((W - d.textlength(tag, font=f_tag)) / 2, 54 + size + 12), tag, font=f_tag, fill=GREY)
-rule(54 + size + 46, width=2)
-d.line([(MX, 54 + size + 50), (MX2, 54 + size + 50)], fill=INK, width=1)
 
-# ---------- lead story: Ukraine / Miami talks ----------
-lead_top = 54 + size + 62
-lx, lw = MX, 610
-y = lead_top
-y = kicker("UKRAINE  •  PEACE TALKS", lx, y)
-f_lead = F(SERIF_B, 46)
-for ln in ["MIAMI TALKS", "AFTER KREMLIN", "DEADLOCK"]:
-    d.text((lx, y), ln, font=f_lead, fill=INK)
-    y += 52
-y += 8
-y = para(
-    "Trump's envoys Witkoff and Kushner meet Ukrainian officials in "
-    "Florida on Thursday, after hours at the Kremlin produced no "
-    "breakthrough. 91 nations at the UN demand Russia return Ukraine's "
-    "deported children.",
-    F(SERIF, 20), lx, y, lw, 26)
-lead_bottom = y
-# globe illustration panel (right of lead)
-px0, py0, px1 = 676, lead_top, 988
-py1 = lead_bottom - 6
-d.rectangle([px0, py0, px1, py1], fill=NAVY, outline=INK, width=2)
-cx = (px0 + px1) // 2
-cy = (py0 + py1) // 2 - 14
-r = min((px1 - px0) // 2 - 42, (py1 - py0) // 2 - 46)
-d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(246, 241, 229), width=3)
-d.ellipse([cx - r // 2, cy - r, cx + r // 2, cy + r], outline=(246, 241, 229), width=2)
-d.line([(cx - r, cy), (cx + r, cy)], fill=(246, 241, 229), width=2)
-d.line([(cx - r + 16, cy - r // 2 - 8), (cx + r - 16, cy - r // 2 - 8)],
-       fill=(246, 241, 229), width=2)
-d.line([(cx - r + 16, cy + r // 2 + 8), (cx + r - 16, cy + r // 2 + 8)],
-       fill=(246, 241, 229), width=2)
-d.text((cx + 6, cy + r // 2), "\u2605", font=F(SANS_B, 24), fill=(255, 205, 60))
-f_cap = F(SANS_B, 18)
-cap = "MIAMI  •  THURSDAY"
-d.text(((px0 + px1 - d.textlength(cap, font=f_cap)) / 2, py1 - 30), cap,
-       font=f_cap, fill=(246, 241, 229))
+def rule(draw, x0, x1, y, width=1):
+    draw.line([(x0, y), (x1, y)], fill=RULE, width=width)
 
-div2 = lead_bottom + 10
-rule(div2, width=2)
 
-# ---------- row 2: SpaceX | China ASAT ----------
-y = div2 + 12
-f_h2 = F(SERIF_B, 30)
-# SpaceX (left)
-x, w = MX, 452
-y2 = kicker("SPACE", x, y)
-for ln in wrap("FALCON FLIES FOR THE 15TH TIME", f_h2, w):
-    d.text((x, y2), ln, font=f_h2, fill=INK)
-    y2 += 36
-y2 += 4
-end_left = para(
-    "A Falcon 9 lifts off from Cape Canaveral at 7:55 a.m. Friday "
-    "carrying MDA's CHORUS radar satellites. Booster B1090 makes its "
-    "15th flight and lands back at the Cape.",
-    F(SERIF, 19), x, y2, w, 25)
-# ASAT (right)
-x, w = 536, 452
-y2 = kicker("SPACE  •  DEFENCE", x, y)
-for ln in wrap("PENTAGON: CHINA TESTED SPACE WEAPON", f_h2, w):
-    d.text((x, y2), ln, font=f_h2, fill=INK)
-    y2 += 36
-y2 += 4
-end_right = para(
-    "The Pentagon confirms China tested an anti-satellite weapon in "
-    "low-Earth orbit, a test Washington says threatens US national "
-    "security.",
-    F(SERIF, 19), x, y2, w, 25)
+def draw_rocket(draw, cx, top, h):
+    """Small Falcon 9 silhouette: body, nose, fins, flame."""
+    body_w, body_h = 16, int(h * 0.62)
+    x0, y0 = cx - body_w // 2, top
+    draw.polygon([(x0, y0 + 14), (cx, y0), (x0 + body_w, y0 + 14)], fill=INK)
+    draw.rectangle([x0, y0 + 14, x0 + body_w, y0 + 14 + body_h], fill=INK)
+    draw.polygon([(x0, y0 + 14 + body_h), (x0 - 8, y0 + 14 + body_h + 12),
+                  (x0, y0 + 14 + body_h + 6)], fill=INK)
+    draw.polygon([(x0 + body_w, y0 + 14 + body_h), (x0 + body_w + 8, y0 + 14 + body_h + 12),
+                  (x0 + body_w, y0 + 14 + body_h + 6)], fill=INK)
+    fy = y0 + 14 + body_h + 8
+    draw.polygon([(cx - 5, fy), (cx + 5, fy), (cx, fy + 18)], fill=RED)
+    draw.line([(cx - 22, fy + 24), (cx + 22, fy + 24)], fill=GREY, width=1)
 
-div3 = max(end_left, end_right) + 10
-rule(div3, width=2)
 
-# ---------- row 3: chess | Poland | Russia petrol ----------
-y = div3 + 10
-col_w = 296
-gap = 20
-cols = [MX, MX + col_w + gap, MX + 2 * (col_w + gap)]
-f_h3 = F(SERIF_B, 24)
-f_b3 = F(SERIF, 17)
-ends = []
+def draw_satellite(draw, cx, cy):
+    """Small satellite: bus, two panels, dish, antenna."""
+    draw.rectangle([cx - 14, cy - 10, cx + 14, cy + 10], fill=INK)
+    draw.rectangle([cx - 46, cy - 8, cx - 16, cy + 8], outline=INK, width=2)
+    draw.rectangle([cx + 16, cy - 8, cx + 46, cy + 8], outline=INK, width=2)
+    draw.line([(cx - 46, cy), (cx - 16, cy)], fill=INK, width=1)
+    draw.line([(cx + 16, cy), (cx + 46, cy)], fill=INK, width=1)
+    draw.line([(cx, cy - 10), (cx, cy - 26)], fill=INK, width=2)
+    draw.ellipse([cx - 4, cy - 32, cx + 4, cy - 24], fill=RED)
+    draw.arc([cx + 14, cy - 26, cx + 34, cy - 6], 270, 90, fill=INK, width=2)
 
-x = cols[0]
-y3 = kicker("CHESS  •  GENEVA", x, y, size=18)
-for ln in wrap("GAME 9: SINDAROV, TWO UP, HAS WHITE", f_h3, col_w):
-    d.text((x, y3), ln, font=f_h3, fill=INK)
-    y3 += 29
-y3 += 4
-ends.append(para(
-    "The challenger leads champion Gukesh 4\u00bd\u20132\u00bd after seven "
-    "games in Geneva. Game 9 is played on Friday; Gukesh needs wins to "
-    "keep his crown.",
-    f_b3, x, y3, col_w, 23))
 
-x = cols[1]
-y3 = kicker("POLAND", x, y, size=18)
-for ln in wrap("TUSK: OLD REGIME TAPPED MY PHONE", f_h3, col_w):
-    d.text((x, y3), ln, font=f_h3, fill=INK)
-    y3 += 29
-y3 += 4
-ends.append(para(
-    "PM Donald Tusk alleges the previous Law and Justice government "
-    "intercepted his calls with Pegasus spyware and exposed data to an "
-    "Israeli vendor.",
-    f_b3, x, y3, col_w, 23))
+def draw_chessboard(draw, x, y, sq=17):
+    """4x4 board fragment with a white king and black queen."""
+    for r in range(4):
+        for c in range(4):
+            if (r + c) % 2 == 0:
+                draw.rectangle([x + c * sq, y + r * sq,
+                                x + (c + 1) * sq, y + (r + 1) * sq], fill=INK)
+    draw.text((x + 1 * sq + 2, y + 0 * sq), "K",
+              font=font(SERIF_B, 12), fill=PAPER)
+    draw.text((x + 2 * sq + 2, y + 3 * sq), "Q",
+              font=font(SERIF_B, 12), fill=RED)
+    draw.rectangle([x, y, x + 4 * sq, y + 4 * sq], outline=INK, width=1)
 
-x = cols[2]
-y3 = kicker("RUSSIA  •  ENERGY", x, y, size=18)
-for ln in wrap("PETROL OUTPUT DOWN A QUARTER", f_h3, col_w):
-    d.text((x, y3), ln, font=f_h3, fill=INK)
-    y3 += 29
-y3 += 4
-ends.append(para(
-    "Russian petrol output fell 24% in November from October, Reuters "
-    "reports, as Ukrainian drones hit 16 large refineries in under a "
-    "month.",
-    f_b3, x, y3, col_w, 23))
 
-foot_rule = max(ends) + 14
-rule(foot_rule, width=1)
-f_foot = F(SANS, 15)
-foot = ("Compiled from reporting by Reuters, Florida Today, Chess.com and others"
-        "  •  Friday 4 December 2026")
-d.text(((W - d.textlength(foot, font=f_foot)) / 2, foot_rule + 6), foot,
-       font=f_foot, fill=GREY)
+def build():
+    img = Image.new("RGB", (W, H), PAPER)
+    d = ImageDraw.Draw(img)
+    x0, x1 = MARGIN, W - MARGIN
 
-print("lead_bottom", lead_bottom, "div2", div2, "div3", div3,
-      "row3 ends", ends, "foot_rule", foot_rule)
-img.save("entry.png", optimize=True)
-print("saved entry.png")
+    # ---- top line -------------------------------------------------
+    d.text((x0, 26), "FRIDAY, 4 DECEMBER 2026",
+           font=font(SANS_B, 15), fill=INK)
+    right = "WORLD EDITION  •  No. 339"
+    d.text((x1 - font(SANS_B, 15).getlength(right), 26), right,
+           font=font(SANS_B, 15), fill=INK)
+
+    # ---- masthead -------------------------------------------------
+    mast = font(SERIF_B, 84)
+    title = "THE WORLD TODAY"
+    d.text(((W - mast.getlength(title)) / 2, 42), title, font=mast, fill=INK)
+    rule(d, x0, x1, 134, 3)
+    rule(d, x0, x1, 140, 1)
+
+    # ---- lead story: Miami peace talks ----------------------------
+    y = 152
+    y = kicker(d, x0, y, "UKRAINE  •  PEACE TALKS")
+    y = headline(d, x0, y, x1 - x0,
+                 "Kremlin envoy heads to Miami for peace talks", 50, 58)
+    y += 4
+    y = para(d, x0, y, x1 - x0,
+             "Dmitriev to meet Witkoff and Kushner on Saturday as Washington "
+             "pushes its plan to end the war, after Moscow talks ended in deadlock.",
+             font(SERIF_I, 19), 24, GREY)
+    y += 8
+    col_w = 462
+    y1 = para(d, x0, y, col_w,
+              "A Kremlin envoy will travel to Florida to discuss the US plan "
+              "to end the war in Ukraine, a US official said on Thursday, in "
+              "the latest round of shuttle diplomacy by the Trump administration.",
+              font(SERIF, 15), 20)
+    y2 = para(d, x0 + col_w + 20, y, col_w,
+              "Kirill Dmitriev, who heads Russia's sovereign wealth fund, is "
+              "due to meet US envoy Steve Witkoff and Jared Kushner in Miami "
+              "on Saturday, after talks with Kyiv and European officials in Berlin.",
+              font(SERIF, 15), 20)
+    y = max(y1, y2) + 6
+    rule(d, x0, x1, y, 1)
+
+    # ---- second row: two stories ----------------------------------
+    row2_y = y + 12
+    half = 462
+    # SpaceX, left
+    draw_rocket(d, x0 + 24, row2_y, 40)
+    ky = kicker(d, x0 + 56, row2_y + 6, "SPACE  •  DOUBLE LAUNCH DAY")
+    hy = headline(d, x0, row2_y + 72, half, "Two Falcon 9s fly on a single day", 28, 33)
+    by = para(d, x0, hy + 4, half,
+              "SpaceX launches MDA's CHORUS radar satellites from Cape "
+              "Canaveral at dawn, then flies the classified NROL-132 mission "
+              "from Vandenberg in the afternoon.",
+              font(SERIF, 15), 20)
+    left_bottom = by
+    # China space weapon, right
+    rx = x0 + half + 20
+    draw_satellite(d, rx + 24, row2_y + 34)
+    ky = kicker(d, rx + 80, row2_y + 6, "SPACE  •  ORBITAL WEAPONS")
+    hy = headline(d, rx, row2_y + 72, half, "Pentagon: China tested a weapon in orbit", 28, 33)
+    by = para(d, rx, hy + 4, half,
+              "China tested a kinetic space weapon in low orbit in late "
+              "October, the Pentagon confirmed this week, after Reuters first "
+              "reported the test. Beijing has not confirmed it.",
+              font(SERIF, 15), 20)
+    row2_bottom = max(left_bottom, by) + 10
+    rule(d, x0, x1, row2_bottom, 1)
+
+    # ---- third row: three stories ---------------------------------
+    row3_y = row2_bottom + 12
+    third = 300
+    gap = 22
+    # Tusk / Pegasus
+    cx = x0
+    ky = kicker(d, cx, row3_y, "POLAND  •  PEGASUS")
+    hy = headline(d, cx, ky, third, "Tusk: my calls were tapped", 24, 29)
+    b1 = para(d, cx, hy + 4, third,
+              "Poland's PM says the previous PiS government wiretapped him, "
+              "his family and his lawyer — even while he led the European "
+              "Council. Prosecutors say 578 people were monitored.",
+              font(SERIF, 15), 20)
+    # Chess
+    cx = x0 + third + gap
+    ky = kicker(d, cx, row3_y, "CHESS  •  GENEVA")
+    draw_chessboard(d, cx, ky + 4, sq=12)
+    hy = headline(d, cx, ky + 4 + 48 + 6, third, "Sindarov still two clear", 24, 29)
+    b2 = para(d, cx, hy + 4, third,
+              "Game 8 in Geneva ended in a 41-move draw, leaving challenger "
+              "Javokhir Sindarov 5–3 up on champion D. Gukesh. Game 9 is today.",
+              font(SERIF, 15), 20)
+    # Russian fuel
+    cx = x0 + 2 * (third + gap)
+    ky = kicker(d, cx, row3_y, "ENERGY  •  RUSSIA")
+    hy = headline(d, cx, ky, third, "Russia runs low on petrol", 24, 29)
+    b3 = para(d, cx, hy + 4, third,
+              "Refining has fallen to its lowest in over 20 years after "
+              "Ukrainian drone strikes, with petrol output down about a "
+              "quarter in November. Pumps ration fuel.",
+              font(SERIF, 15), 20)
+    row3_bottom = max(b1, b2, b3) + 8
+    rule(d, x0, x1, row3_bottom, 1)
+
+    # ---- bottom strip: also today ---------------------------------
+    y = row3_bottom + 10
+    y = kicker(d, x0, y, "ALSO TODAY")
+    y = para(d, x0, y, x1 - x0,
+             "Kim Jong Un ends his state visit to China, the first by a North "
+             "Korean leader in 44 years.  •  The UAE quits the Quad group on "
+             "Sudan.  •  The UN seeks $2.8bn to fight hunger in the Horn of Africa.",
+             font(SERIF, 15), 20)
+    rule(d, x0, x1, H - 46, 1)
+    foot = ("THE WORLD TODAY  •  Friday 4 December 2026  •  Sources: AP, Reuters, "
+            "Chess.com, Florida Today, Rigzone, CNN")
+    ff = font(SANS, 12)
+    d.text(((W - ff.getlength(foot)) / 2, H - 36), foot, font=ff, fill=GREY)
+    return img
+
+
+def main():
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/output/entry.png")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img = build()
+    img.save(out, format="PNG")
+    out.chmod(0o644)
+    print(f"drew {out} ({out.stat().st_size} bytes)")
+
+
+if __name__ == "__main__":
+    main()
